@@ -1,0 +1,71 @@
+name: Current upstream async frame proof
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: openclaw-upstream-async-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-async-frame:
+    if: github.repository == 'openclaw/WebKit' && github.ref_name == 'proof/pr-959-refresh-20261216'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: controls
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/openclaw/qualification/upstream-async
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: e18eb1aa682decb3a2191662587dcc02dc955b57
+          path: upstream
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/LayoutTests/
+            !/JSTests/*
+            /JSTests/stress/
+            !/JSTests/stress/*
+            /JSTests/stress/error-stack-async-relative-resume-target.js
+            !/PerformanceTests/
+            !/Websites/
+            !/ManualTests/
+            !/WebDriverTests/
+      - name: Install the existing native ARM64 toolchain
+        run: |
+          test "$(uname -m)" = aarch64
+          curl -fsSL --retry 5 https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+          echo 'deb https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake ninja-build clang-23 lld-23 libicu-dev ruby ruby-highline libjson-pp-perl
+      - name: Prove the suspended-frame offset failure and the exact async fix
+        env:
+          PIPELINE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 controls/.github/openclaw/qualification/upstream-async/qualify.py
+      - name: Bound and record the evidence
+        id: evidence
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, stat
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'upstream-async-proof'
+          out.mkdir(exist_ok=True)
+          files = sorted(out.iterdir())
+          assert len(files) <= 32 and all(stat.S_ISREG(p.lstat().st_mode) for p in files)
+          assert sum(p.stat().st_size for p in files) <= 64 * 1024**2
+          def sha(path):
+              with path.open('rb') as stream: return hashlib.file_digest(stream, 'sha256').hexdigest()
+          (out / 'archive-manifest.json').write_text(json.dumps({p.name: {'bytes': p.stat().st_size, 'sha256': sha(p)} for p in files}, indent=2) + '\n')
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always() && steps.evidence.outcome == 'success'
+        with:
+          name: upstream-async-frame-proof
+          path: ${{ runner.temp }}/upstream-async-proof/
+          if-no-files-found: error
+          retention-days: 7
