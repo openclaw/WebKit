@@ -69,7 +69,9 @@
     "-DALLOW_LINE_AND_COLUMN_NUMBER_IN_BUILTINS=ON",
     "-DENABLE_REMOTE_INSPECTOR=ON",
     "-DCMAKE_C_COMPILER=clang-23",
-    "-DCMAKE_CXX_COMPILER=clang++-23"
+    "-DCMAKE_CXX_COMPILER=clang++-23",
+    "-DENABLE_BACK_FORWARD_LIST_SWIFT=OFF",
+    "-DENABLE_IPC_TESTING_SWIFT=OFF"
   ],
   "expected_failure_line": 123,
   "static_registration": "    if (ENABLE_STATIC_JSC)\n        list(APPEND TestJavaScriptCore_SOURCES Tests/JavaScriptCore/AsyncStackTrace.cpp)\n    endif ()\n\n",
